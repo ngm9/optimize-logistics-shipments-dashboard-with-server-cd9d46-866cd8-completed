@@ -1,49 +1,39 @@
 const shipmentService = require('../services/shipmentService');
+const Shipment = require('../models/Shipment');
 
-// Controller for listing shipments.
-// Currently delegates to a service that loads all shipments into memory
-// and performs basic transformations before returning them.
-// This approach does not scale well as data volume grows.
+const STATUSES = Shipment.schema.path('status').enumValues;
+const DEFAULT_LIMIT = 25;
+const MAX_LIMIT = 100;
+
+function positiveInteger(value) {
+  return typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
+}
 
 async function listShipments(req, res, next) {
   try {
-    const { status, page, limit } = req.query;
-
-    // Query parameters are accepted but not yet used for efficient
-    // server-side pagination or filtering. The current behavior
-    // always returns the full shipments list.
-
-    const shipments = await shipmentService.fetchAllShipments();
-
-    // Basic in-memory filtering based on status, if provided.
-    let filtered = shipments;
-    if (status) {
-      filtered = shipments.filter((s) => s.status === status);
+    const { status, page = '1', limit = String(DEFAULT_LIMIT) } = req.query;
+    if (Object.keys(req.query).some(key => !['status', 'page', 'limit'].includes(key))) {
+      return res.status(400).json({ error: 'Supported parameters are status, page and limit' });
+    }
+    if (status !== undefined && !STATUSES.includes(status)) {
+      return res.status(400).json({ error: 'status must be one of ' + STATUSES.join(', ') });
+    }
+    if (!positiveInteger(limit) || Number(limit) > MAX_LIMIT) {
+      return res.status(400).json({ error: 'limit must be an integer from 1 to ' + MAX_LIMIT });
+    }
+    if (!positiveInteger(page) || !Number.isSafeInteger(Number(page) * Number(limit))) {
+      return res.status(400).json({ error: 'page must be a positive integer within range' });
     }
 
-    // Basic in-memory pagination (for demonstration only);
-    // this is inefficient on large collections and should be
-    // replaced with a more scalable approach.
-    let pageNumber = parseInt(page, 10) || 1;
-    let pageSize = parseInt(limit, 10) || filtered.length;
-    if (pageNumber < 1) pageNumber = 1;
-    if (pageSize < 1) pageSize = filtered.length;
-
-    const start = (pageNumber - 1) * pageSize;
-    const end = start + pageSize;
-    const pageItems = filtered.slice(start, end);
-
-    res.json({
-      total: filtered.length,
-      page: pageNumber,
-      limit: pageSize,
-      items: pageItems
-    });
+    const query = { status, page: Number(page), limit: Number(limit) };
+    res.locals.query = query;
+    const { total, items, timings } = await shipmentService.listShipments(query);
+    res.locals.timings = timings;
+    res.locals.rows = items.length;
+    res.json({ total, page: query.page, limit: query.limit, items });
   } catch (err) {
     next(err);
   }
 }
 
-module.exports = {
-  listShipments
-};
+module.exports = { listShipments };

@@ -1,15 +1,37 @@
 const Shipment = require('../models/Shipment');
 
-// Service responsible for interacting with the shipments collection.
-// Currently it fetches all shipments from MongoDB and returns them
-// as plain JavaScript objects. Consumers then perform filtering and
-// pagination in memory.
+const TABLE_FIELDS = '_id trackingNumber status weightKg priority updatedAt';
 
-async function fetchAllShipments() {
-  const shipments = await Shipment.find({}).lean().exec();
-  return shipments;
+function elapsedMs(start) {
+  return Number((performance.now() - start).toFixed(3));
 }
 
-module.exports = {
-  fetchAllShipments
-};
+async function timed(query) {
+  const start = performance.now();
+  const value = await query.exec();
+  return { value, ms: elapsedMs(start) };
+}
+
+async function listShipments({ status, page, limit }) {
+  const filter = status ? { status } : {};
+  const rows = Shipment.find(filter)
+    .select(TABLE_FIELDS)
+    .sort({ _id: 1 })
+    .skip((page - 1) * limit)
+    .limit(limit)
+    .lean();
+
+  // Preserve an exact total. Without a filter MongoDB otherwise scans every document.
+  const count = Shipment.countDocuments(filter);
+  if (!status) count.hint('_id_');
+
+  const start = performance.now();
+  const [pageResult, countResult] = await Promise.all([timed(rows), timed(count)]);
+  return {
+    items: pageResult.value,
+    total: countResult.value,
+    timings: { dbMs: elapsedMs(start), pageMs: pageResult.ms, countMs: countResult.ms }
+  };
+}
+
+module.exports = { listShipments };

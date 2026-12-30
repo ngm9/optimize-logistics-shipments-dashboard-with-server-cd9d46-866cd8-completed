@@ -1,17 +1,19 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-const morgan = require('morgan');
+const requestLogger = require('./middleware/requestLogger');
 
 const shipmentsRouter = require('./routes/shipments');
+const Shipment = require('./models/Shipment');
 const errorHandler = require('./middleware/errorHandler');
 const notFound = require('./middleware/notFound');
 
 const app = express();
 
+app.set('query parser', 'simple');
+app.use(requestLogger);
 app.use(cors());
 app.use(express.json());
-app.use(morgan('dev'));
 
 // Health endpoint used by run.sh
 app.get('/health', (req, res) => {
@@ -31,6 +33,7 @@ mongoose
   .connect(mongoUri, {
     maxPoolSize: 20
   })
+  .then(() => Shipment.ensureListIndex())
   .then(() => {
     console.log('Connected to MongoDB at', mongoUri);
     const port = 5000;
@@ -39,6 +42,6 @@ mongoose
     });
   })
   .catch((err) => {
-    console.error('Failed to connect to MongoDB', err);
+    console.error('Failed to initialize MongoDB', err);
     process.exit(1);
   });

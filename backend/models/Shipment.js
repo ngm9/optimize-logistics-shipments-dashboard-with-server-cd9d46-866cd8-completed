@@ -16,12 +16,17 @@ const shipmentSchema = new Schema(
     priority: { type: String, enum: ['normal', 'high'], default: 'normal' }
   },
   {
-    collection: 'shipments'
+    collection: 'shipments',
+    // Older volumes have a nonunique trackingNumber index. Do not rebuild it on startup.
+    autoIndex: false
   }
 );
 
-// Existing index focused on trackingNumber for lookups.
-// Listing and filtering performance can be further optimized.
-shipmentSchema.index({ trackingNumber: 1 });
+// The built-in _id index orders all shipments. This index orders each status group.
+const listIndex = { status: 1, _id: 1 };
+shipmentSchema.index(listIndex);
+shipmentSchema.statics.ensureListIndex = function () {
+  return this.collection.createIndex(listIndex);
+};
 
 module.exports = mongoose.model('Shipment', shipmentSchema);

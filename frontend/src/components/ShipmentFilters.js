@@ -21,4 +21,4 @@ function ShipmentFilters({ status, onStatusChange }) {
   );
 }
 
-export default ShipmentFilters;
+export default React.memo(ShipmentFilters);

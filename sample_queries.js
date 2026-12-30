@@ -1,27 +1,39 @@
-// Sample queries and API calls for the Utkrusht logistics shipments dashboard.
-// These examples illustrate current behavior and help validate improvements.
-
-// 1. Fetch all shipments (current implementation)
-//    This call returns a large payload since the backend retrieves all
-//    documents from the shipments collection.
+// Local benchmark with Node 20+. Start the stack first.
+//   node sample_queries.js 3000
+//   node sample_queries.js <isolated-backend-port> large
 //
-// curl http://<DROPLET_IP>:5000/api/v1/shipments
+// Manual checks via the frontend proxy:
+// curl 'http://localhost:3000/api/v1/shipments?status=in_transit&page=2&limit=25'
+// curl -i 'http://localhost:3000/api/v1/shipments?page=abc'
+// curl -i 'http://localhost:3000/api/v1/shipments?limit=101'
+// curl 'http://localhost:3000/api/v1/shipments?page=99999&limit=25'
+const base = 'http://127.0.0.1:' + (Number(process.argv[2] || 3000)) + '/api/v1/shipments';
+const large = process.argv[3] === 'large';
 
-// 2. Basic client-side filtering by status via frontend
-//    The frontend currently applies status filtering and pagination in memory
-//    after loading all shipments from the backend.
+async function measure(query, concurrency, samples) {
+  async function request() {
+    const start = performance.now();
+    const response = await fetch(base + query, {signal: AbortSignal.timeout(15000)});
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    const bytes = (await response.arrayBuffer()).byteLength;
+    return {bytes, ms: performance.now() - start};
+  }
 
-// 3. Observing performance
-//    Use your browser's Network panel or an API client to observe response
-//    times and payload sizes for the shipments endpoint under the current
-//    implementation. This will help you compare before and after states
-//    once you introduce server-side pagination and optimized querying.
+  await request();
+  const results = [];
+  while (results.length < samples) {
+    results.push(...await Promise.all(Array.from({length: concurrency}, request)));
+  }
+  const times = results.map(r => r.ms).sort((a,b) => a-b);
+  const median = (times[samples/2 - 1] + times[samples/2])/2;
+  console.log(JSON.stringify({query, concurrency, samples, bytes: results[0].bytes,
+    median: +median.toFixed(2), p95: +times[Math.ceil(samples*.95)-1].toFixed(2)}));
+}
 
-// 4. Health check endpoint
-//
-// curl http://<DROPLET_IP>:5000/health
-
-// As you enhance the application, you may introduce additional query
-// parameters on the shipments endpoint (for example, pagination and
-// filtering). Use tools like curl, Postman, or your browser to validate
-// that these parameters behave as expected and that performance improves.
+(async () => {
+  console.log(base);
+  const samples = large ? 8 : 20;
+  await measure('', 1, samples);
+  await measure('', 4, samples);
+  await measure('?status=in_transit&page=2&limit=25', 1, samples);
+})();
